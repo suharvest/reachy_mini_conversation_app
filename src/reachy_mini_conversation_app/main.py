@@ -45,12 +45,19 @@ def run(
     # Putting these dependencies here makes the dashboard faster to load when the conversation app is installed
     from reachy_mini_conversation_app.moves import MovementManager
     from reachy_mini_conversation_app.console import LocalStream
-    from reachy_mini_conversation_app.openai_realtime import OpenaiRealtimeHandler
+    from reachy_mini_conversation_app.config import config
     from reachy_mini_conversation_app.tools.core_tools import ToolDependencies
     from reachy_mini_conversation_app.audio.head_wobbler import HeadWobbler
 
+    # Import the appropriate realtime handler based on backend configuration
+    if config.REALTIME_BACKEND == "qwen":
+        from reachy_mini_conversation_app.qwen_realtime import QwenRealtimeHandler as RealtimeHandler
+    else:
+        from reachy_mini_conversation_app.openai_realtime import OpenaiRealtimeHandler as RealtimeHandler
+
     logger = setup_logger(args.debug)
     logger.info("Starting Reachy Mini Conversation App")
+    logger.info(f"Using realtime backend: {config.REALTIME_BACKEND}")
 
     if args.no_camera and args.head_tracker is not None:
         logger.warning(
@@ -92,11 +99,10 @@ def run(
 
     # Check if running in simulation mode without --gradio
     if robot.client.get_status()["simulation_enabled"] and not args.gradio:
-        logger.error(
-            "Simulation mode requires Gradio interface. Please use --gradio flag when running in simulation mode."
+        logger.warning(
+            "Simulation mode without Gradio: using system microphone/speaker directly. "
+            "Make sure your Mac audio devices are configured correctly."
         )
-        robot.client.disconnect()
-        sys.exit(1)
 
     camera_worker, _, vision_manager = handle_vision_stuff(args, robot)
 
@@ -126,15 +132,23 @@ def run(
     )
     logger.debug(f"Chatbot avatar images: {chatbot.avatar_images}")
 
-    handler = OpenaiRealtimeHandler(deps, gradio_mode=args.gradio, instance_path=instance_path)
+    handler = RealtimeHandler(deps, gradio_mode=args.gradio, instance_path=instance_path)
 
     stream_manager: gr.Blocks | LocalStream | None = None
 
     if args.gradio:
+        # Configure API key textbox based on backend
+        if config.REALTIME_BACKEND == "qwen":
+            api_key_label = "DashScope API Key"
+            api_key_value = os.getenv("DASHSCOPE_API_KEY") if not get_space() else ""
+        else:
+            api_key_label = "OpenAI API Key"
+            api_key_value = os.getenv("OPENAI_API_KEY") if not get_space() else ""
+
         api_key_textbox = gr.Textbox(
-            label="OPENAI API Key",
+            label=api_key_label,
             type="password",
-            value=os.getenv("OPENAI_API_KEY") if not get_space() else "",
+            value=api_key_value,
         )
 
         from reachy_mini_conversation_app.gradio_personality import PersonalityUI

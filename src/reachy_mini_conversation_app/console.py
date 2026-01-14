@@ -337,8 +337,12 @@ class LocalStream:
             except Exception:
                 pass
 
-        # If key is still missing, try to download one from HuggingFace
-        if not (config.OPENAI_API_KEY and str(config.OPENAI_API_KEY).strip()):
+        # If key is still missing, try to download one from HuggingFace (OpenAI only)
+        # For Qwen backend, skip HuggingFace download - user must provide DASHSCOPE_API_KEY
+        if config.REALTIME_BACKEND == "qwen":
+            if not (config.DASHSCOPE_API_KEY and str(config.DASHSCOPE_API_KEY).strip()):
+                logger.warning("DASHSCOPE_API_KEY not set for Qwen backend.")
+        elif not (config.OPENAI_API_KEY and str(config.OPENAI_API_KEY).strip()):
             logger.info("OPENAI_API_KEY not set, attempting to download from HuggingFace...")
             try:
                 from gradio_client import Client
@@ -356,11 +360,17 @@ class LocalStream:
         self._init_settings_ui_if_needed()
 
         # If key is still missing -> wait until provided via the settings UI
-        if not (config.OPENAI_API_KEY and str(config.OPENAI_API_KEY).strip()):
-            logger.warning("OPENAI_API_KEY not found. Open the app settings page to enter it.")
+        def _has_api_key() -> bool:
+            if config.REALTIME_BACKEND == "qwen":
+                return bool(config.DASHSCOPE_API_KEY and str(config.DASHSCOPE_API_KEY).strip())
+            return bool(config.OPENAI_API_KEY and str(config.OPENAI_API_KEY).strip())
+
+        if not _has_api_key():
+            key_name = "DASHSCOPE_API_KEY" if config.REALTIME_BACKEND == "qwen" else "OPENAI_API_KEY"
+            logger.warning(f"{key_name} not found. Open the app settings page to enter it.")
             # Poll until the key becomes available (set via the settings UI)
             try:
-                while not (config.OPENAI_API_KEY and str(config.OPENAI_API_KEY).strip()):
+                while not _has_api_key():
                     time.sleep(0.2)
             except KeyboardInterrupt:
                 logger.info("Interrupted while waiting for API key.")
